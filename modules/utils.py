@@ -184,11 +184,32 @@ def open_browser(p):
     return context, page
 
 def is_challenge_page(page):
+    """Return True only for a real Cloudflare/challenge interstitial.
+
+    Do not scan story text: phrases like "just a moment" appear in novels
+    and would otherwise pause the scraper for 3 minutes and skip the chapter.
+    """
     try:
-        text = (page.title() + " " + page.inner_text("body", timeout=3000)[:2000]).lower()
+        title = (page.title() or "").lower()
+    except Exception:
+        title = ""
+    if any(m in title for m in CHALLENGE_MARKERS):
+        return True
+    try:
+        if page.locator(
+            "iframe[src*='challenges.cloudflare.com'], #challenge-running, #challenge-stage, #cf-challenge-running"
+        ).count() > 0:
+            return True
+    except Exception:
+        pass
+    # If chapter or table-of-contents content is already on the page, this is not a challenge.
+    try:
+        if page.locator(".chapter-inner, #chapters, .toc_ol").count() > 0:
+            return False
+        text = page.inner_text("body", timeout=3000)[:2000].lower()
+        return any(m in text for m in CHALLENGE_MARKERS)
     except Exception:
         return False
-    return any(m in text for m in CHALLENGE_MARKERS)
 
 def wait_for_cloudflare(page, max_wait=180):
     """If a Cloudflare check is showing, wait for it to clear (you can click it in the window)."""
